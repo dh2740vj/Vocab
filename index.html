@@ -350,6 +350,15 @@ button.stat{background:none;border:0;padding:0;text-align:left;cursor:pointer;co
 .wstate{display:flex;gap:8px;font-size:12px;color:var(--muted);padding-right:8px;white-space:nowrap}
 .wstate .due{color:var(--accent);font-weight:600}
 .wstate .unk{color:var(--bad);font-weight:600}
+.wstate .stars{color:#E0A100;letter-spacing:-1px}
+.starbar{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin:-4px 0 -6px}
+.starbar .lbl{font-size:12px;color:var(--muted);margin-right:4px}
+.starbar .star{border:0;background:transparent;padding:6px;cursor:pointer;line-height:0;border-radius:8px}
+.starbar .star svg{width:22px;height:22px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round;transition:fill .15s ease,stroke .15s ease,transform .15s ease}
+.starbar .star.on svg{fill:#F2B705;stroke:#E0A100}
+.starbar .star:hover svg{stroke:#E0A100}
+.starbar .star:active svg{transform:scale(.88)}
+#eStarBox .starbar{justify-content:flex-start;margin:0}
 .hintline{font-size:13px;color:var(--muted)}
 .panel > h2{font-size:20px}
 .decklist .btn{min-height:36px;padding:0 10px;font-size:14px}
@@ -876,7 +885,7 @@ const CARD_KEYS = ['state', 'due', 'interval', 'ease', 'step', 'reps', 'lapses',
 const DAY_KEYS = ['cards', 'dict', 'mean', 'quiz', 'srs', 'srsNew', 'srsOk', 'updatedAt'];
 const DECK_KEYS = ['name', 'lang', 'newPerDay', 'createdAt', 'updatedAt'];
 const GROUP_KEYS = ['name', 'examDate', 'deckIds', 'newPerDay', 'createdAt', 'updatedAt'];
-const WORD_KEYS = ['deckId', 'term', 'meaning', 'example', 'note', 'box', 'nextReview', 'correct', 'wrong', 'unknown', 'createdAt', 'updatedAt'];
+const WORD_KEYS = ['deckId', 'term', 'meaning', 'example', 'note', 'star', 'box', 'nextReview', 'correct', 'wrong', 'unknown', 'createdAt', 'updatedAt'];
 const pickDoc = (kind, o) => { const keys = kind === 'decks' ? DECK_KEYS : kind === 'groups' ? GROUP_KEYS : kind === 'days' ? DAY_KEYS : kind === 'cardStates' ? CARD_KEYS : WORD_KEYS; const r = {}; keys.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
 const docKey = (kind, id) => kind + '/' + id;
 // 바뀐 것만 받기: 기기마다 '어디까지 받았는지(since)'를 기억해 두고, 다음에 열 때 그 뒤로 바뀐 문서만 받음
@@ -1605,9 +1614,10 @@ let lastMode = null;   // 마지막으로 연 학습 모드
 let deckOpen = false;   // 단어장 탭: false면 단어장 목록, true면 고른 단어장의 단어 화면
 let searchText = '';
 let wordFilter = 'all';   // all | due | unk
-const SORTS = { recent: '최근 추가순', term: '단어순', meaning: '뜻순', wrong: '많이 틀린 순' };
+const SORTS = { recent: '최근 추가순', star: '중요도순', term: '단어순', meaning: '뜻순', wrong: '많이 틀린 순' };
 const sorters = {
   recent: (a, b) => b.createdAt - a.createdAt,
+  star: (a, b) => starOf(b) - starOf(a) || b.createdAt - a.createdAt,
   term: (a, b) => a.term.localeCompare(b.term, undefined, { sensitivity: 'base' }),
   meaning: (a, b) => a.meaning.localeCompare(b.meaning, 'ko'),
   wrong: (a, b) => (b.wrong || 0) - (a.wrong || 0) || b.createdAt - a.createdAt,
@@ -1621,6 +1631,7 @@ const SOURCES = {
   learned: { name: '배운 단어',   hint: '오늘의 복습에서 한 번 이상 본 단어만 나와요.' },
   weak:    { name: '취약 단어',   hint: "오늘의 복습에서 '다시'를 누른 적이 있거나 다시 배우는 중인 단어예요. 많이 틀린 단어부터 나와요." },
   unknown: { name: '모르는 단어', hint: '' },
+  star:    { name: '★ 중요 단어', hint: '중요도를 표시한 단어만 나와요. 일부만 고르면 별이 많은 단어부터 나와요.' },
 };
 // 단어 → 두 방향 카드 상태 (한 번에 표를 만들어 빠르게)
 function cardsByWord(){
@@ -1631,6 +1642,7 @@ function cardsByWord(){
 function weakScore(cs){ return cs.reduce((n, c) => n + (c.lapses || 0) + (c.state === 'relearning' ? 1 : 0), 0); }
 function srcPool(words, src = opts.src){
   if (src === 'unknown') return words.filter(w => w.unknown);
+  if (src === 'star') return words.filter(w => starOf(w) > 0);
   if (src !== 'learned' && src !== 'weak') return words;
   const cs = cardsByWord();
   if (src === 'learned') return words.filter(w => cs(w).some(c => c.state !== 'new'));
@@ -1681,6 +1693,7 @@ function pickFor(mode, words, onlyDue){
   const pool = onlyDue ? words.filter(isDue) : words;
   const n = resolveCount(mode, pool.length);
   if (n >= pool.length) return shuffle(pool).map(w => w.id);
+  if (opts.src === 'star') return shuffle(pool).sort((a, b) => starOf(b) - starOf(a)).slice(0, n).map(w => w.id);
   if (opts.src === 'weak') {
     const cs = cardsByWord();
     return shuffle(pool).sort((a, b) => weakScore(cs(b)) - weakScore(cs(a))).slice(0, n).map(w => w.id);
@@ -1815,7 +1828,8 @@ function viewDeckList(){
 }
 function viewWords(){
   const words = currentWords();
-  if (wordFilter !== 'unk' || isUnkScope(db.settings.currentDeck)) wordFilter = 'all';
+  if (wordFilter === 'unk' && isUnkScope(db.settings.currentDeck)) wordFilter = 'all';
+  if (!['all', 'unk', 'star'].includes(wordFilter)) wordFilter = 'all';
   const due = words.filter(isDue).length;
   const cur = deckById(db.settings.currentDeck);
   const multi = db.settings.currentDeck === 'multi' ? db.settings.selectedDecks.map(deckById).filter(Boolean) : null;
@@ -1851,7 +1865,7 @@ function viewWords(){
 
   <input class="input" id="search" type="search" placeholder="단어나 뜻으로 검색" aria-label="검색">
   ${words.length ? `<div class="listtools">
-    <div class="seg" role="group" aria-label="보기" ${unkHere ? 'hidden' : ''}>${[['all', '전체'], ...(unkHere ? [] : [['unk', '모름']])].map(([k, t]) => `<button data-action="word-filter" data-f="${k}" aria-pressed="${wordFilter === k}">${t}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="보기">${[['all', '전체'], ['star', '★ 중요'], ...(unkHere ? [] : [['unk', '모름']])].map(([k, t]) => `<button data-action="word-filter" data-f="${k}" aria-pressed="${wordFilter === k}">${t}</button>`).join('')}</div>
     <select id="wordSort" class="sortpick" aria-label="정렬">${Object.entries(SORTS).map(([k, t]) => `<option value="${k}" ${(db.settings.wordSort || 'recent') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
   </div>` : ''}
   <ul class="wordlist" id="wordList">${wordItems(words)}</ul>`;
@@ -1860,11 +1874,11 @@ function wordItems(words){
   const q = norm(searchText);
   const list = words
     .filter(w => !q || norm(w.term).includes(q) || norm(w.meaning).includes(q))
-    .filter(w => wordFilter === 'unk' ? w.unknown : true)
+    .filter(w => wordFilter === 'unk' ? w.unknown : wordFilter === 'star' ? starOf(w) > 0 : true)
     .sort(sorters[db.settings.wordSort] || sorters.recent);
   if (!words.length && isUnkScope(db.settings.currentDeck)) return `<li class="empty">모르는 단어가 없어요. 학습에서 틀린 단어가 여기에 모여요.</li>`;
   if (!words.length) return `<li class="empty"><p>아직 단어가 없어요.</p><p style="margin-top:12px"><button class="btn primary" data-action="add-open">첫 단어 추가</button></p></li>`;
-  if (!list.length) return `<li class="empty">${q ? `'${esc(searchText)}'에 맞는 단어가 없어요.` : '모르는 단어가 없어요.'}</li>`;
+  if (!list.length) return `<li class="empty">${q ? `'${esc(searchText)}'에 맞는 단어가 없어요.` : wordFilter === 'star' ? '중요도를 표시한 단어가 없어요. 플래시카드나 단어 수정 창에서 별을 눌러 표시해요.' : '모르는 단어가 없어요.'}</li>`;
   const sc = db.settings.currentDeck, base = isUnkScope(sc) ? unkBase(sc) : sc;
   const showDeck = (base === 'all' && db.decks.length > 1) || base === 'multi' || !!groupOf(base);
   const unkScope = isUnkScope(sc);
@@ -1877,7 +1891,7 @@ function wordItems(words){
         ${showDeck ? `<span class="wdeck">${esc(deckById(w.deckId)?.name || '')}</span>` : ''}
       </button>
       <div class="wside">
-        <span class="wstate">${w.unknown ? '<span class="unk">모름</span>' : ''}</span>
+        <span class="wstate">${starMark(w)}${w.unknown ? '<span class="unk">모름</span>' : ''}</span>
         <div class="minibtns">
           ${w.unknown && unkScope ? `<button data-action="unknown-clear" data-id="${w.id}" aria-label="${esc(w.term)} 모르는 단어에서 빼기" title="외웠어요">${ICON.check}</button>` : ''}
           <button data-action="speak-word" data-id="${w.id}" aria-label="${esc(w.term)} 발음 듣기">${ICON.speaker}</button>
@@ -1885,6 +1899,29 @@ function wordItems(words){
       </div>
     </li>`).join('');
 }
+/* ---------- 중요도 (별 0~3개) ----------
+   단어에 저장되어 모든 기기에 동기화됨. 복습 일정에는 영향 없음 */
+const starOf = w => (w && w.star) || 0;
+// 누른 별 → 새 개수 (지금 개수와 같은 별을 누르면 하나 내림)
+function starClick(a){ const w = wordById(a.dataset.id), i = Number(a.dataset.n); return i === starOf(w) ? i - 1 : i; }
+function setStar(w, n){
+  if (!w) return;
+  n = Math.max(0, Math.min(3, n | 0));
+  if (n === starOf(w)) return;
+  if (n) w.star = n; else delete w.star;
+  w.updatedAt = Date.now();
+  save();
+}
+const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1l-5.7 3.2 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
+// 별 고르기 줄: 같은 별을 다시 누르면 하나 줄고, 첫 별을 다시 누르면 모두 지움
+function starBar(w, action){
+  const n = starOf(w);
+  return `<div class="starbar" role="group" aria-label="중요도 ${n}">
+    <span class="lbl">중요도</span>
+    ${[1, 2, 3].map(i => `<button type="button" class="star ${i <= n ? 'on' : ''}" data-action="${action}" data-n="${i}" data-id="${w.id}" aria-label="중요도 ${i}" aria-pressed="${i <= n}">${STAR_SVG}</button>`).join('')}
+  </div>`;
+}
+const starMark = w => starOf(w) ? `<span class="stars" aria-label="중요도 ${starOf(w)}">${'★'.repeat(starOf(w))}</span>` : '';
 let pendingAdd = null, pendingBulk = null, addMode = 'one';
 function openAddSheet(mode){
   addMode = mode || addMode;
@@ -1973,6 +2010,7 @@ function editSheet(id){
       <div class="field"><label for="eExample">예문</label><input class="input" id="eExample" value="${esc(w.example)}" autocapitalize="off"></div>
       <div class="field"><label for="eNote">문법 메모</label><input class="input" id="eNote" value="${esc(w.note || '')}" autocapitalize="off" placeholder="성, 동사 짝, 불규칙 변화 등"></div>
       <div class="field"><label for="eDeck">단어장</label><select class="select" id="eDeck">${db.decks.map(d => `<option value="${d.id}" ${d.id === w.deckId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
+      <div id="eStarBox">${starBar(w, 'edit-star')}</div>
       <label class="check"><input type="checkbox" id="eUnknown" ${w.unknown ? 'checked' : ''}> 모르는 단어로 표시</label>
       <p class="muted" style="font-size:13px">오늘의 복습: ${['f', 'r'].map(d => `${d === 'f' ? '단어→뜻' : '뜻→단어'} ${SRS_STATE[(cardState(cardId(w.id, d)) || {}).state || 'new']}`).join(' · ')}<br>자유 연습: 맞힘 <span class="num">${w.correct}</span> · 틀림 <span class="num">${w.wrong}</span></p>
       <div class="row split" id="editActions">
@@ -2226,6 +2264,7 @@ function viewReview(){
   const pv = SRS.previewIntervals(st || null, now, srsOptsFor(s.cur, now));
   return `
   <div class="progress"><span class="num">${s.done} / ${total}</span><div class="bar"><i style="width:${total ? s.done / total * 100 : 0}%"></i></div>${undoBtn}</div>
+  ${starBar(w, 'srs-star')}
   <div class="cardwrap" id="srsWrap" ${s.flipped ? '' : 'data-action="srs-show" role="button" tabindex="0" aria-label="정답 보기"'}>
     <div class="card ${s.flipped ? 'flipped' : ''}">
       <div class="face front"><div class="head"><span>${termFirst ? '단어 → 뜻' : '뜻 → 단어'}</span><span>${label}</span></div><div class="content">${termFirst ? termFace : meaningFace}</div></div>
@@ -2235,7 +2274,7 @@ function viewReview(){
   ${s.flipped ? `<div class="srsbtns">${SRS.RATINGS.map((r, i) => `<button class="btn r-${r}" data-action="srs-grade" data-r="${r}"><small class="num">${SRS.formatInterval(pv[r])}</small>${SRS_NAMES[r]}</button>`).join('')}</div>
     <div class="row center"><button class="btn ghost" data-action="srs-speak" aria-label="발음 듣기">${ICON.speaker} 발음</button></div>`
   : `<div class="row"><button class="btn" data-action="srs-speak" aria-label="발음 듣기">${ICON.speaker}</button><button class="btn primary wide" data-action="srs-show">정답 보기</button></div>`}
-  <p class="hint keyhint"><kbd>Space</kbd> 정답 보기 · <kbd>1</kbd>~<kbd>4</kbd> 채점</p>`;
+  <p class="hint keyhint"><kbd>Space</kbd> 정답 보기 · <kbd>1</kbd>~<kbd>4</kbd> 채점 · <kbd>S</kbd> 중요도</p>`;
 }
 
 /* ---------- 채점 기록 (reviewLogs) ----------
@@ -2449,6 +2488,7 @@ function viewCards(){
   const frontIsTerm = opts.fcFront === 'term';
   return `
   <div class="progress"><span class="num">${s.i + 1} / ${s.queue.length}</span><div class="bar"><i style="width:${s.i / s.queue.length * 100}%"></i></div><span class="num">알았어요 ${s.known}</span>${s.queue.length > 10 ? `<button class="linkbtn" data-action="end-early" data-mode="cards">그만하기</button>` : ''}</div>
+  ${starBar(w, 'fc-star')}
   <div class="cardwrap" id="cardWrap" tabindex="0" role="button" aria-label="카드 뒤집기">
     <div class="card ${s.flipped ? 'flipped' : ''}" id="card">
       <div class="face front"><div class="head"><span>${frontIsTerm ? '단어' : '뜻'}</span><span></span></div><div class="content">${frontIsTerm ? termFace : meaningFace}</div></div>
@@ -2461,7 +2501,7 @@ function viewCards(){
     <button class="btn good wide" data-action="fc-yes">알아요</button>
   </div>
   <p class="hint touchhint">카드를 탭하면 뒤집혀요 · 오른쪽으로 밀면 알아요, 왼쪽은 몰라요</p>
-  <p class="hint keyhint"><kbd>←</kbd> 몰라요 · <kbd>Space</kbd> 뒤집기 · <kbd>→</kbd> 알아요</p>`;
+  <p class="hint keyhint"><kbd>←</kbd> 몰라요 · <kbd>Space</kbd> 뒤집기 · <kbd>→</kbd> 알아요 · <kbd>S</kbd> 중요도</p>`;
 }
 function flipCard(){
   const s = sessions.cards; if (!s) return;
@@ -3316,6 +3356,13 @@ const actions = {
   },
   'fc-yes': () => answerCard(true),
   'fc-no': () => answerCard(false),
+  'fc-star': a => { setStar(wordById(a.dataset.id), starClick(a)); render(); },
+  'srs-star': a => { setStar(wordById(a.dataset.id), starClick(a)); render(); },
+  'edit-star': a => {
+    const w = wordById(a.dataset.id); setStar(w, starClick(a));
+    $('eStarBox').innerHTML = starBar(w, 'edit-star');
+    const li = $('wordList'); if (li) li.innerHTML = wordItems(currentWords());
+  },
   'fc-speak': () => { const s = sessions.cards; const w = s && wordById(s.queue[s.i]); if (w) speakWord(w); },
   'fc-retry': () => { const ids = shuffle(sessions.cards.missed); sessions.cards = { queue: ids, i: 0, known: 0, missed: [], flipped: false }; render(); },
   'fc-new': () => { sessions.cards = null; render(); },
@@ -3602,6 +3649,12 @@ document.addEventListener('keydown', e => {
     // 시작 화면과 결과 화면: 엔터로 바로 시작
     const go = $('view').querySelector('.btn.primary:not(:disabled)');
     if (go && !sessionLive(view)) { e.preventDefault(); go.click(); return; }
+  }
+  if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const id = view === 'review' && sessions.review ? sessions.review.cur && wid(sessions.review.cur)
+      : view === 'cards' && sessions.cards && sessions.cards.i < sessions.cards.queue.length ? sessions.cards.queue[sessions.cards.i] : null;
+    const w = id && wordById(id);
+    if (w) { e.preventDefault(); setStar(w, (starOf(w) + 1) % 4); render(); toast(starOf(w) ? `중요도 ${'★'.repeat(starOf(w))}` : '중요도 표시를 지웠어요', 1200); return; }
   }
   if (view === 'review' && sessions.review && sessions.review.cur) {
     const s = sessions.review;

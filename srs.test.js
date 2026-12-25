@@ -104,18 +104,23 @@ console.log('복습 순서와 하루 개수');
 }
 
 
-console.log('시험 대비: 복습 간격 상한');
+console.log('시험 대비: 마지막 점검 나누기');
 {
-  const exam = at(2026, 11, 26, 4), capAt = at(2026, 11, 25, 4);       // 11/26 시험 → 11/25 새벽 4시까지
-  const rev = { state: 'review', interval: 10, ease: 2.5, due: NOON };
-  const g = SRS.schedule(rev, 'good', NOON, { capAt });
-  eq([g.due, g.interval], [capAt, 9], '25일 뒤로 잡힐 복습 → 시험 전날로 당김 (간격 9일)');
-  const easy = SRS.schedule(null, 'easy', NOON, { capAt });
-  eq(easy.due, at(2026, 11, 20, 4), '시험 전날보다 이른 복습은 그대로 (4일)');
-  const last = SRS.schedule(rev, 'good', at(2026, 11, 25, 9), { capAt });
-  eq(last.interval, 25, '시험 전날 본 카드는 원래 일정대로 (시험 뒤로)');
-  const pv = SRS.previewIntervals(rev, NOON, { capAt });
-  eq(['hard', 'good', 'easy'].map(k => SRS.formatInterval(pv[k])), ['9일', '9일', '9일'], '버튼 시간도 상한 반영');
+  const exam = at(2026, 12, 20, 4), plan = SRS.examPlan(exam, 1342);
+  eq([plan.k, plan.from, plan.eve], [7, at(2026, 12, 12, 4), at(2026, 12, 19, 4)], '카드 1,342장 → 시험 전날 앞 7일 동안');
+  eq(SRS.examPlan(exam, 100).k, 3, '카드가 적으면 3일');
+  const rev = (due, last, lapses = 0) => ({ state: 'review', due, lastReviewedAt: last, lapses, interval: 20 });
+  eq(SRS.examDue(rev(at(2026, 12, 5, 4), NOON), 'a', plan), at(2026, 12, 5, 4), '시험 전날보다 이른 복습은 그대로');
+  const n = Array(8).fill(0);
+  for (let i = 0; i < 1342; i++) n[Math.round((SRS.examDue(rev(at(2027, 1, 5, 4), NOON), 'mb1x' + i.toString(36), plan) - plan.from) / DAY)]++;
+  eq([n[7], n.slice(0, 7).every(x => x > 140 && x < 245)], [0, true], '시험 뒤로 잡힌 1,342장이 7일에 고르게 나뉨: ' + n.join(' '));
+  const seen = at(2026, 12, 14, 12);
+  eq(SRS.examDue(rev(at(2027, 1, 5, 4), seen), 'a', plan), at(2027, 1, 5, 4), '점검한 카드는 다시 당기지 않음');
+  eq(SRS.examDue(rev(at(2027, 1, 5, 4), seen, 2), 'a', plan), plan.eve, '두 번 이상 잊은 카드는 시험 전날 한 번 더');
+  eq(SRS.examDue(rev(at(2027, 1, 5, 4), at(2026, 12, 19, 9), 2), 'a', plan), at(2027, 1, 5, 4), '시험 전날 본 카드는 끝');
+  eq(SRS.examDue(rev(at(2027, 1, 5, 4), NOON), 'a', null), at(2027, 1, 5, 4), '시험이 없으면 그대로');
+  const e = SRS.early({ state: 'review', interval: 20, ease: 2.5, due: NOON + 10 * DAY, lastReviewedAt: NOON - 10 * DAY }, NOON);
+  eq(SRS.schedule(e, 'good', NOON).interval, 25, '20일 간격 카드를 10일 만에 보면 10일 기준으로 25일');
 }
 
 console.log('양방향 카드');

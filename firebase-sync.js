@@ -5,7 +5,7 @@
 // 데이터 위치 (Firestore, 모두 users/{로그인한 사람 uid} 아래)
 //   decks, words, groups, days, cardStates   앱 데이터. 문서마다 syncAt(서버가 받은 시각)이 붙음
 //   deletions/{종류__id}                      지움 표시 { kind, id, at(지운 시각), syncAt }. 5일 지나면 정리
-//   reviewLogs                                채점 기록 (쓰기만 함)
+//   reviewLogs                                채점 기록 (달력 탭의 통계를 열 때만 읽음)
 //
 // 사용량 줄이기: 앱을 열 때 전체를 읽지 않고, 지난번 이후 바뀐 문서(syncAt이 더 큰 것)만 받음.
 // 삭제는 '바뀐 것만 받기'로 알 수 없어서 deletions에 지움 표시를 남김.
@@ -38,10 +38,9 @@ if (config && sync) {
     const tombId = (kind, id) => kind + '__' + id;
 
     sync.attach({
-      version: 3,
+      version: 4,
       onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: u.email } : null)),
       signIn: (email, pw) => A.signInWithEmailAndPassword(auth, email, pw),
-      signUp: (email, pw) => A.createUserWithEmailAndPassword(auth, email, pw),
       signOut: () => A.signOut(auth),
       resetPassword: email => A.sendPasswordResetEmail(auth, email),
 
@@ -82,6 +81,13 @@ if (config && sync) {
           jobs.push(batch.commit());
         }
         return Promise.all(jobs);
+      },
+
+      // 채점 기록 읽기: after 뒤에 채점한 것만, 최근 것부터 max개까지. 한 번 읽고 끝 (계속 듣지 않음)
+      async readLogs(uid, after, max) {
+        const col = F.collection(fs, 'users', uid, 'reviewLogs');
+        const snap = await F.getDocsFromServer(F.query(col, F.where('reviewedAt', '>', after), F.orderBy('reviewedAt', 'desc'), F.limit(max)));
+        return snap.docs.map(d => d.data());
       },
 
       // 오래된 지움 표시 정리: syncAt이 before보다 이른 것을 지움. 지운 개수를 돌려줌

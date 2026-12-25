@@ -350,15 +350,6 @@ button.stat{background:none;border:0;padding:0;text-align:left;cursor:pointer;co
 .wstate{display:flex;gap:8px;font-size:12px;color:var(--muted);padding-right:8px;white-space:nowrap}
 .wstate .due{color:var(--accent);font-weight:600}
 .wstate .unk{color:var(--bad);font-weight:600}
-.wstate .stars{color:#E0A100;letter-spacing:-1px}
-.starbar{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin:-4px 0 -6px}
-.starbar .lbl{font-size:12px;color:var(--muted);margin-right:4px}
-.starbar .star{border:0;background:transparent;padding:6px;cursor:pointer;line-height:0;border-radius:8px}
-.starbar .star svg{width:22px;height:22px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round;transition:fill .15s ease,stroke .15s ease,transform .15s ease}
-.starbar .star.on svg{fill:#F2B705;stroke:#E0A100}
-.starbar .star:hover svg{stroke:#E0A100}
-.starbar .star:active svg{transform:scale(.88)}
-#eStarBox .starbar{justify-content:flex-start;margin:0}
 .hintline{font-size:13px;color:var(--muted)}
 .panel > h2{font-size:20px}
 .decklist .btn{min-height:36px;padding:0 10px;font-size:14px}
@@ -468,6 +459,22 @@ button,.btn,.choice,.rowname,.term,select,.input{transition:color .2s ease,borde
 .examline b{font-size:14px;color:var(--ink)}
 .dist{flex:1;min-width:180px;display:flex;flex-direction:column;justify-content:center;gap:6px}
 .dist .stack{display:flex;height:8px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.keep{display:flex;align-items:center;gap:16px}
+.keep > b{flex:none;font-family:var(--f-display);font-size:40px;line-height:1;font-weight:700;color:var(--good)}
+.keep > b small{font-size:20px}
+.keep p{margin:0;font-size:13px;color:var(--muted)}
+.statrows{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.statrows:empty{display:none}
+.statrows li{display:grid;grid-template-columns:minmax(0,1fr) 72px 40px 48px;align-items:center;gap:10px;font-size:14px}
+.statrows .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.statrows .bar{height:6px;background:var(--sunk);border-radius:99px;overflow:hidden}
+.statrows .bar u{display:block;height:100%;background:var(--good);border-radius:99px}
+.statrows b,.statrows small{text-align:right}
+.statrows small{color:var(--muted);font-size:12px}
+.misslist.tap li{padding:0}
+.misslist.tap button{display:flex;align-items:baseline;gap:12px;width:100%;padding:10px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.misslist.tap span{flex:1}
+.misslist.tap em{flex:none;font-style:normal;font-size:13px;color:var(--bad)}
 .dist .stack .r{background:var(--good)}
 .dist .stack .l{background:var(--heat2)}
 .dist .lbl{font-size:12px;color:var(--muted)}
@@ -571,13 +578,10 @@ const Store = {
 
 /* ---------- 유틸 ---------- */
 const DAY = 86400000;
-// 레이트너 상자별 복습 간격(일). 맞히면 다음 상자로, 틀리면 0번 상자로.
-const INTERVALS = [0, 1, 2, 4, 7, 15, 30];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
 function startOfToday(){ const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); }
-function endOfToday(){ const d = new Date(); d.setHours(23,59,59,999); return d.getTime(); }
 function shuffle(a){ a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function norm(s){
   return String(s ?? '').normalize('NFC').toLowerCase()
@@ -696,7 +700,6 @@ const SRS = (() => {
   // 첫 단계의 '어려움'은 1단계와 2단계의 중간(단계가 하나면 1.5배), 그 뒤로는 지금 단계 반복
   function hardDelay(steps, i){ return i === 0 ? (steps.length > 1 ? (steps[0] + steps[1]) / 2 : steps[0] * 1.5) : steps[i]; }
 
-  // opts: { capAt } 시험 대비: 다음 복습이 이 시각(시험 전날 새벽 4시)을 넘지 않게
   function schedule(card, rating, now, opts = {}){
     const cfg = opts.cfg || CFG;
     if (!RATINGS.includes(rating)) throw new Error('rating: ' + rating);
@@ -704,11 +707,6 @@ const SRS = (() => {
     const out = Object.assign({}, c, { reps: c.reps + 1, lastReviewedAt: now });
     const toReview = days => {
       out.state = 'review'; out.step = 0; out.interval = days; out.due = addDays(dayStart(now, cfg), days);
-      // 시험 상한: 시험 전날을 넘으면 시험 전날로 당김 (오늘이 이미 시험 전날이면 그대로)
-      const today = dayStart(now, cfg);
-      if (opts.capAt && out.due > opts.capAt && today < opts.capAt) {
-        out.due = opts.capAt; out.interval = Math.max(1, Math.round((opts.capAt - today) / DAY));
-      }
     };
     const toStep = (steps, i, mins) => { out.step = i; out.due = now + Math.round(mins * MIN); };
 
@@ -810,7 +808,37 @@ const SRS = (() => {
       nextAt: learnLater.length ? learnLater[0].card.due : 0,
     };
   }
-  return { CFG, RATINGS, MIN, DAY, dayStart, addDays, newCard, schedule, previewIntervals, formatInterval, buildQueue };
+  /* ---- 시험 대비: 마지막 점검을 여러 날에 나누기 ----
+     카드에는 원래 복습일(due)을 그대로 저장하고, 화면에 낼 때만 시험에 맞춘 날짜로 바꿔 읽음
+     (시험 날짜를 바꾸거나 지워도 카드 기록은 그대로).
+     점검 기간: 시험 전날 바로 앞의 k일(카드 수에 따라 3~7일). 카드마다 날짜가 고정돼 하루 양이 고르게 나뉨 */
+  function examPlan(examAt, total){
+    const k = Math.max(3, Math.min(7, Math.ceil(total / 80)));
+    const eve = addDays(examAt, -1);
+    return { eve, k, from: addDays(eve, -k) };
+  }
+  function slot(id, k){
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+    return ((h ^ (h >>> 13)) >>> 0) % k;
+  }
+  // 시험에 맞춘 복습일. 시험 전날보다 앞서 잡힌 복습은 그대로 두고, 그 뒤로 잡힌 것만
+  //   점검 기간에 아직 안 봤으면 → 정해진 점검일
+  //   점검은 했지만 두 번 이상 잊었던 카드면 → 시험 전날 한 번 더
+  function examDue(card, id, plan){
+    if (!plan || !card || card.state !== 'review' || card.due < plan.eve) return card ? card.due : 0;
+    const seen = card.lastReviewedAt || 0;
+    if (seen < plan.from) return addDays(plan.from, slot(id, plan.k));
+    if (seen < plan.eve && (card.lapses || 0) >= 2) return plan.eve;
+    return card.due;
+  }
+  // 예정보다 일찍 보는 카드는 실제로 지난 날수를 간격으로 삼음 (일찍 보고 맞혔다고 간격이 부풀지 않게)
+  function early(card, now, cfg = CFG){
+    if (!card || card.state !== 'review' || !(card.due > now) || !card.lastReviewedAt) return card;
+    const gone = Math.round((dayStart(now, cfg) - dayStart(card.lastReviewedAt, cfg)) / DAY);
+    return Object.assign({}, card, { interval: Math.max(1, Math.min(card.interval, gone)) });
+  }
+  return { CFG, RATINGS, MIN, DAY, dayStart, addDays, newCard, schedule, previewIntervals, formatInterval, buildQueue, examPlan, examDue, early };
 })();
 /* SRS-END */
 
@@ -885,7 +913,7 @@ const CARD_KEYS = ['state', 'due', 'interval', 'ease', 'step', 'reps', 'lapses',
 const DAY_KEYS = ['cards', 'dict', 'mean', 'quiz', 'srs', 'srsNew', 'srsOk', 'updatedAt'];
 const DECK_KEYS = ['name', 'lang', 'newPerDay', 'createdAt', 'updatedAt'];
 const GROUP_KEYS = ['name', 'examDate', 'deckIds', 'newPerDay', 'createdAt', 'updatedAt'];
-const WORD_KEYS = ['deckId', 'term', 'meaning', 'example', 'note', 'star', 'box', 'nextReview', 'correct', 'wrong', 'unknown', 'createdAt', 'updatedAt'];
+const WORD_KEYS = ['deckId', 'term', 'meaning', 'example', 'note', 'box', 'nextReview', 'correct', 'wrong', 'unknown', 'createdAt', 'updatedAt'];
 const pickDoc = (kind, o) => { const keys = kind === 'decks' ? DECK_KEYS : kind === 'groups' ? GROUP_KEYS : kind === 'days' ? DAY_KEYS : kind === 'cardStates' ? CARD_KEYS : WORD_KEYS; const r = {}; keys.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
 const docKey = (kind, id) => kind + '/' + id;
 // 바뀐 것만 받기: 기기마다 '어디까지 받았는지(since)'를 기억해 두고, 다음에 열 때 그 뒤로 바뀐 문서만 받음
@@ -1368,7 +1396,6 @@ function sortedGroups(){
   const rank = g => { const d = dday(g.examDate); return !d ? 1 : d.past ? 2 : 0; };
   return [...(db.groups || [])].sort((a, b) => rank(a) - rank(b) || (a.examDate || '').localeCompare(b.examDate || '') || a.createdAt - b.createdAt);
 }
-const isDue = w => w.nextReview <= endOfToday();
 const deckById = id => db.decks.find(d => d.id === id);
 const wordById = id => db.words.find(w => w.id === id);
 // 범위: 'all' | 단어장 id | 'multi' | 'group:<id>' | 'unk:<범위>'(그 범위의 모르는 단어만, 예: 'unk:all', 'unk:<단어장 id>')
@@ -1412,27 +1439,29 @@ function streak(){
   while (dayTotal(dayById(dayKey(d)))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-// 틀리면 모르는 단어에 넣고, 맞히면 뺌. 퀴즈는 찍어서 맞힐 수 있으니 맞혀도 빼지 않음(keepUnknown)
+/* ---------- 채점 ----------
+   단어 상태는 두 가지뿐: 오늘의 복습 단계(cardStates)와 '모름' 표시(unknown).
+   모름에 들어가는 때: 자유 연습에서 틀림, 오늘의 복습에서 한 번 외운 카드를 잊음('다시')
+   모름에서 빠지는 때: 플래시카드·받아쓰기·뜻쓰기에서 맞힘, 하루 이상 지난 복습에서 '알맞음'·'쉬움'
+   퀴즈는 찍어서 맞힐 수 있으니 맞혀도 빼지 않음(keepUnknown).
+   words의 box·nextReview는 예전 버전이 쓰던 값: 동기화 형식을 맞추려고 남겨 두기만 하고 쓰지 않음 */
 function grade(id, ok, keepUnknown, noLog){
   const w = wordById(id); if (!w) return;
   if (!noLog) logStudy(MODES[view] ? view : 'cards');
   if (!ok) setUnknown(w, true); else if (!keepUnknown) setUnknown(w, false);
-  if (ok) {
-    w.box = Math.min(w.box + 1, INTERVALS.length - 1);
-    w.correct++;
-    w.nextReview = startOfToday() + INTERVALS[w.box] * DAY;
-  } else {
-    w.box = 0; w.wrong++; w.nextReview = Date.now();
-  }
+  if (ok) w.correct++; else w.wrong++;
   w.updatedAt = Date.now();
   save();
 }
-// 복습할 단어를 먼저, 나머지는 섞어서 n개
-function pickSession(words, n = 10, onlyDue = false){
-  const due = shuffle(words.filter(isDue));
-  if (onlyDue) return due.slice(0, n).map(w => w.id);
-  const rest = shuffle(words.filter(w => !isDue(w)));
-  return due.concat(rest).slice(0, n).map(w => w.id);
+// 오늘의 복습 채점을 모름 표시에 반영. was: 채점 전 카드
+function markFromReview(cid, was, rating, now){
+  const w = wordById(wid(cid)); if (!w || was.state !== 'review') return;
+  if (rating === 'again') { setUnknown(w, true); return; }
+  if (rating === 'hard' || !w.unknown) return;
+  // 반대 방향 카드를 오늘 보고도 모름이 남아 있으면 오늘 잊은 것이라 그대로 둠
+  const other = cardState(cardId(w.id, dirOf(cid) === 'f' ? 'r' : 'f'));
+  if (other && (other.state === 'relearning' || (other.lastReviewedAt || 0) >= SRS.dayStart(now))) return;
+  setUnknown(w, false);
 }
 
 /* ---------- 음성 ---------- */
@@ -1613,14 +1642,12 @@ let calMonth = null, calPick = null;   // 달력: 보고 있는 달(그 달 1일
 let lastMode = null;   // 마지막으로 연 학습 모드
 let deckOpen = false;   // 단어장 탭: false면 단어장 목록, true면 고른 단어장의 단어 화면
 let searchText = '';
-let wordFilter = 'all';   // all | due | unk
-const SORTS = { recent: '최근 추가순', star: '중요도순', term: '단어순', meaning: '뜻순', wrong: '많이 틀린 순' };
+let wordFilter = 'all';   // all | unk
+const SORTS = { recent: '최근 추가순', term: '단어순', meaning: '뜻순', wrong: '많이 틀린 순' };   // 자유 연습에서 틀린 횟수 + 복습에서 잊은 횟수
 const sorters = {
   recent: (a, b) => b.createdAt - a.createdAt,
-  star: (a, b) => starOf(b) - starOf(a) || b.createdAt - a.createdAt,
   term: (a, b) => a.term.localeCompare(b.term, undefined, { sensitivity: 'base' }),
   meaning: (a, b) => a.meaning.localeCompare(b.meaning, 'ko'),
-  wrong: (a, b) => (b.wrong || 0) - (a.wrong || 0) || b.createdAt - a.createdAt,
 };
 const sessions = { cards: null, dict: null, mean: null, quiz: null, review: null };
 const opts = { src: 'all', fcFront: 'term', qzDir: 't2m' };
@@ -1629,24 +1656,24 @@ const opts = { src: 'all', fcFront: 'term', qzDir: 't2m' };
 const SOURCES = {
   all:     { name: '모든 단어' },
   learned: { name: '배운 단어',   hint: '오늘의 복습에서 한 번 이상 본 단어만 나와요.' },
-  weak:    { name: '취약 단어',   hint: "오늘의 복습에서 '다시'를 누른 적이 있거나 다시 배우는 중인 단어예요. 많이 틀린 단어부터 나와요." },
-  unknown: { name: '모르는 단어', hint: '' },
-  star:    { name: '★ 중요 단어', hint: '중요도를 표시한 단어만 나와요. 일부만 고르면 별이 많은 단어부터 나와요.' },
+  unknown: { name: '모르는 단어', hint: '자유 연습에서 틀렸거나 복습에서 잊은 단어예요. 일부만 고르면 많이 잊은 단어부터 나와요.' },
 };
 // 단어 → 두 방향 카드 상태 (한 번에 표를 만들어 빠르게)
 function cardsByWord(){
   const m = new Map(db.cardStates.map(c => [c.id, c]));
   return w => [m.get(w.id), m.get(w.id + REV)].filter(Boolean);
 }
-// 취약 점수: 잊은 횟수 합 + 다시 배우는 중이면 1
-function weakScore(cs){ return cs.reduce((n, c) => n + (c.lapses || 0) + (c.state === 'relearning' ? 1 : 0), 0); }
+// 잊은 횟수: 오늘의 복습에서 한 번 외운 카드에 '다시'를 누른 횟수 (두 방향 합)
+const lapseSum = cs => cs.reduce((n, c) => n + (c.lapses || 0), 0);
+function byMiss(){
+  const cs = cardsByWord(), n = new Map(db.words.map(w => [w.id, (w.wrong || 0) + lapseSum(cs(w))]));
+  return (a, b) => n.get(b.id) - n.get(a.id) || b.createdAt - a.createdAt;
+}
 function srcPool(words, src = opts.src){
   if (src === 'unknown') return words.filter(w => w.unknown);
-  if (src === 'star') return words.filter(w => starOf(w) > 0);
-  if (src !== 'learned' && src !== 'weak') return words;
+  if (src !== 'learned') return words;
   const cs = cardsByWord();
-  if (src === 'learned') return words.filter(w => cs(w).some(c => c.state !== 'new'));
-  return words.filter(w => weakScore(cs(w)) > 0);
+  return words.filter(w => cs(w).some(c => c.state !== 'new'));
 }
 // 단어 범위 고르기. 고른 범위가 비었으면 모든 단어로 돌림. 이 범위에서 쓸 수 있는 단어를 돌려줌
 function srcPicker(words, label){
@@ -1659,7 +1686,7 @@ function srcPicker(words, label){
     pool: srcPool(words),
     html: `<div class="field"><label>${label}</label>
       ${keys.length > 1 ? `<div class="seg wrap ${keys.length > 2 ? 'many' : ''}" style="--n:${keys.length}">${keys.map(k => `<button data-action="set-opt" data-key="src" data-val="${k}" aria-pressed="${opts.src === k}">${SOURCES[k].name} <span class="num">${counts[k]}</span></button>`).join('')}</div>`
-        : `<p class="muted" style="font-size:13px;margin:0">모든 단어 <span class="num">${counts.all}</span>개 · 오늘의 복습을 하면 '배운 단어', '취약 단어'로도 고를 수 있어요.</p>`}
+        : `<p class="muted" style="font-size:13px;margin:0">모든 단어 <span class="num">${counts.all}</span>개 · 오늘의 복습을 하면 '배운 단어'로도 고를 수 있어요.</p>`}
       ${hint ? `<p class="hintline" style="margin:2px 0 0">${hint}</p>` : ''}
     </div>`
   };
@@ -1689,16 +1716,13 @@ const startLabel = (mode, available, unit) => {
   return getCount(mode) === 'all' || n === available ? `전체 ${available}${unit} 시작` : `${n}${unit} 시작`;
 };
 // 개수만큼 고르기: 일부만 할 때는 오늘 복습할 단어 먼저, 전체일 때는 모두 섞기
-function pickFor(mode, words, onlyDue){
-  const pool = onlyDue ? words.filter(isDue) : words;
-  const n = resolveCount(mode, pool.length);
-  if (n >= pool.length) return shuffle(pool).map(w => w.id);
-  if (opts.src === 'star') return shuffle(pool).sort((a, b) => starOf(b) - starOf(a)).slice(0, n).map(w => w.id);
-  if (opts.src === 'weak') {
+function pickFor(mode, words){
+  const n = resolveCount(mode, words.length), pool = shuffle(words);
+  if (opts.src === 'unknown' && n < pool.length) {
     const cs = cardsByWord();
-    return shuffle(pool).sort((a, b) => weakScore(cs(b)) - weakScore(cs(a))).slice(0, n).map(w => w.id);
+    pool.sort((a, b) => lapseSum(cs(b)) - lapseSum(cs(a)));
   }
-  return pickSession(pool, n, false);
+  return pool.slice(0, n).map(w => w.id);
 }
 function resetSessions(){ sessions.cards = sessions.dict = sessions.mean = sessions.quiz = sessions.review = null; }
 
@@ -1764,9 +1788,6 @@ function unkByDeck(){
     <span class="rowmain"><span class="rowname">${esc(d.name)}</span><span class="rowmeta"><span class="unk num">모름 ${n}</span></span></span>${CHEV}</button></li>`).join('')}</ul>
     <div class="rowlabel">모든 모르는 단어</div>`;
 }
-// 아는 단어: 마지막으로 맞혀서 상자 1 이상에 있고, 모르는 단어 표시가 없는 단어
-const isKnown = w => w.box > 0 && !w.unknown;
-function knownPct(ws){ return ws.length ? Math.round(ws.filter(isKnown).length / ws.length * 100) : 0; }
 // 오늘의 복습 기준: 설정한 방향의 카드 중 복습 단계(졸업)에 올라간 비율
 function srsDist(ws){
   const d = { new: 0, learn: 0, review: 0 };
@@ -1782,7 +1803,6 @@ function pctTag(ws){
 }
 function deckRow(d){
   const ws = db.words.filter(w => w.deckId === d.id);
-  const due = ws.filter(isDue).length, unk = ws.filter(w => w.unknown).length;
   const on = picking && picked.has(d.id);
   const meta = ws.length
     ? `<span class="num">단어 ${ws.length}</span>`
@@ -1794,7 +1814,7 @@ function deckRow(d){
   </button></li>`;
 }
 function groupRow(g){
-  const ws = groupWords(g), due = ws.filter(isDue).length, dd = dday(g.examDate), n = groupDecks(g).length;
+  const ws = groupWords(g), dd = dday(g.examDate), n = groupDecks(g).length;
   return `<li><button class="rowbtn ${dd && dd.past ? 'past' : ''}" data-action="open-deck" data-id="group:${g.id}">
     <span class="rowicon grp" aria-hidden="true">${ICON.folder}</span>
     <span class="rowmain"><span class="rowname">${esc(g.name)}${dd ? `<span class="dday ${dd.soon ? 'soon' : ''}">${dd.text}</span>` : ''}</span>
@@ -1803,7 +1823,6 @@ function groupRow(g){
   </button></li>`;
 }
 function viewDeckList(){
-  const allDue = db.words.filter(isDue).length;
   const groups = sortedGroups();
   const inGroup = new Set(groups.flatMap(g => g.deckIds));
   const loose = picking ? db.decks : db.decks.filter(d => !inGroup.has(d.id));
@@ -1828,9 +1847,7 @@ function viewDeckList(){
 }
 function viewWords(){
   const words = currentWords();
-  if (wordFilter === 'unk' && isUnkScope(db.settings.currentDeck)) wordFilter = 'all';
-  if (!['all', 'unk', 'star'].includes(wordFilter)) wordFilter = 'all';
-  const due = words.filter(isDue).length;
+  if (wordFilter !== 'unk' || isUnkScope(db.settings.currentDeck)) wordFilter = 'all';
   const cur = deckById(db.settings.currentDeck);
   const multi = db.settings.currentDeck === 'multi' ? db.settings.selectedDecks.map(deckById).filter(Boolean) : null;
   const grp = groupOf(db.settings.currentDeck), gdd = grp && dday(grp.examDate);
@@ -1846,7 +1863,7 @@ function viewWords(){
       <button class="btn" data-action="tab" data-view="cards">플래시카드</button><button class="btn" data-action="tab" data-view="dict">받아쓰기</button>
       <button class="btn" data-action="tab" data-view="mean">뜻쓰기</button><button class="btn" data-action="tab" data-view="quiz">퀴즈</button>
     </div>` : ''}
-  ${unkHere ? `<p class="muted" style="font-size:13px;margin-top:-8px">학습에서 맞히거나 ✓를 누르면 빠져요. (퀴즈는 맞혀도 남아요)</p>` : ''}
+  ${unkHere ? `<p class="muted" style="font-size:13px;margin-top:-8px">자유 연습에서 틀렸거나 복습에서 잊은 단어가 모여요. 다시 맞히거나 ✓를 누르면 빠져요. (퀴즈는 맞혀도 남아요)</p>` : ''}
   ${unkHere && words.length ? `<div class="focusrow" role="group" aria-label="모르는 단어로 학습">
       <span class="muted">이 단어들로</span>
       <button class="btn" data-action="study-unk" data-view="cards">플래시카드</button><button class="btn" data-action="tab" data-view="dict">받아쓰기</button>
@@ -1856,7 +1873,7 @@ function viewWords(){
   ${multi ? `<div class="pickchips">${multi.map(d => `<span class="pickchip">${esc(d.name)}${langTag(d.lang)}</span>`).join('')}</div>` : ''}
   <section class="summary">
     <div class="stat"><b class="num">${words.length}</b><span>단어</span></div>
-    ${!unkHere && words.length ? `<div class="stat known"><b class="num">${srsPct(words)}%</b><span>복습</span></div><div class="stat"><b class="num">${knownPct(words)}%</b><span>자유 연습</span></div>` : ''}
+    ${!unkHere && words.length ? `<div class="stat known"><b class="num">${srsPct(words)}%</b><span>복습</span></div>` : ''}
     ${!unkHere && unkInScope ? `<button class="stat unk" data-action="open-deck" data-id="unk:${esc(db.settings.currentDeck)}" aria-label="모르는 단어 ${unkInScope}개 보기"><b class="num">${unkInScope}</b><span>모름 ›</span></button>` : ''}
     ${words.length ? (() => { const d = srsDist(words), t = Math.max(1, d.total); return `<div class="dist" title="오늘의 복습 진행">
       <div class="stack"><i class="r" style="width:${d.review / t * 100}%"></i><i class="l" style="width:${d.learn / t * 100}%"></i></div>
@@ -1865,7 +1882,7 @@ function viewWords(){
 
   <input class="input" id="search" type="search" placeholder="단어나 뜻으로 검색" aria-label="검색">
   ${words.length ? `<div class="listtools">
-    <div class="seg" role="group" aria-label="보기">${[['all', '전체'], ['star', '★ 중요'], ...(unkHere ? [] : [['unk', '모름']])].map(([k, t]) => `<button data-action="word-filter" data-f="${k}" aria-pressed="${wordFilter === k}">${t}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="보기" ${unkHere ? 'hidden' : ''}>${[['all', '전체'], ...(unkHere ? [] : [['unk', '모름']])].map(([k, t]) => `<button data-action="word-filter" data-f="${k}" aria-pressed="${wordFilter === k}">${t}</button>`).join('')}</div>
     <select id="wordSort" class="sortpick" aria-label="정렬">${Object.entries(SORTS).map(([k, t]) => `<option value="${k}" ${(db.settings.wordSort || 'recent') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
   </div>` : ''}
   <ul class="wordlist" id="wordList">${wordItems(words)}</ul>`;
@@ -1874,11 +1891,11 @@ function wordItems(words){
   const q = norm(searchText);
   const list = words
     .filter(w => !q || norm(w.term).includes(q) || norm(w.meaning).includes(q))
-    .filter(w => wordFilter === 'unk' ? w.unknown : wordFilter === 'star' ? starOf(w) > 0 : true)
-    .sort(sorters[db.settings.wordSort] || sorters.recent);
+    .filter(w => wordFilter === 'unk' ? w.unknown : true)
+    .sort(db.settings.wordSort === 'wrong' ? byMiss() : sorters[db.settings.wordSort] || sorters.recent);
   if (!words.length && isUnkScope(db.settings.currentDeck)) return `<li class="empty">모르는 단어가 없어요. 학습에서 틀린 단어가 여기에 모여요.</li>`;
   if (!words.length) return `<li class="empty"><p>아직 단어가 없어요.</p><p style="margin-top:12px"><button class="btn primary" data-action="add-open">첫 단어 추가</button></p></li>`;
-  if (!list.length) return `<li class="empty">${q ? `'${esc(searchText)}'에 맞는 단어가 없어요.` : wordFilter === 'star' ? '중요도를 표시한 단어가 없어요. 플래시카드나 단어 수정 창에서 별을 눌러 표시해요.' : '모르는 단어가 없어요.'}</li>`;
+  if (!list.length) return `<li class="empty">${q ? `'${esc(searchText)}'에 맞는 단어가 없어요.` : '모르는 단어가 없어요.'}</li>`;
   const sc = db.settings.currentDeck, base = isUnkScope(sc) ? unkBase(sc) : sc;
   const showDeck = (base === 'all' && db.decks.length > 1) || base === 'multi' || !!groupOf(base);
   const unkScope = isUnkScope(sc);
@@ -1891,7 +1908,7 @@ function wordItems(words){
         ${showDeck ? `<span class="wdeck">${esc(deckById(w.deckId)?.name || '')}</span>` : ''}
       </button>
       <div class="wside">
-        <span class="wstate">${starMark(w)}${w.unknown ? '<span class="unk">모름</span>' : ''}</span>
+        <span class="wstate">${w.unknown ? '<span class="unk">모름</span>' : ''}</span>
         <div class="minibtns">
           ${w.unknown && unkScope ? `<button data-action="unknown-clear" data-id="${w.id}" aria-label="${esc(w.term)} 모르는 단어에서 빼기" title="외웠어요">${ICON.check}</button>` : ''}
           <button data-action="speak-word" data-id="${w.id}" aria-label="${esc(w.term)} 발음 듣기">${ICON.speaker}</button>
@@ -1899,29 +1916,6 @@ function wordItems(words){
       </div>
     </li>`).join('');
 }
-/* ---------- 중요도 (별 0~3개) ----------
-   단어에 저장되어 모든 기기에 동기화됨. 복습 일정에는 영향 없음 */
-const starOf = w => (w && w.star) || 0;
-// 누른 별 → 새 개수 (지금 개수와 같은 별을 누르면 하나 내림)
-function starClick(a){ const w = wordById(a.dataset.id), i = Number(a.dataset.n); return i === starOf(w) ? i - 1 : i; }
-function setStar(w, n){
-  if (!w) return;
-  n = Math.max(0, Math.min(3, n | 0));
-  if (n === starOf(w)) return;
-  if (n) w.star = n; else delete w.star;
-  w.updatedAt = Date.now();
-  save();
-}
-const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.1l-5.7 3.2 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
-// 별 고르기 줄: 같은 별을 다시 누르면 하나 줄고, 첫 별을 다시 누르면 모두 지움
-function starBar(w, action){
-  const n = starOf(w);
-  return `<div class="starbar" role="group" aria-label="중요도 ${n}">
-    <span class="lbl">중요도</span>
-    ${[1, 2, 3].map(i => `<button type="button" class="star ${i <= n ? 'on' : ''}" data-action="${action}" data-n="${i}" data-id="${w.id}" aria-label="중요도 ${i}" aria-pressed="${i <= n}">${STAR_SVG}</button>`).join('')}
-  </div>`;
-}
-const starMark = w => starOf(w) ? `<span class="stars" aria-label="중요도 ${starOf(w)}">${'★'.repeat(starOf(w))}</span>` : '';
 let pendingAdd = null, pendingBulk = null, addMode = 'one';
 function openAddSheet(mode){
   addMode = mode || addMode;
@@ -2010,7 +2004,6 @@ function editSheet(id){
       <div class="field"><label for="eExample">예문</label><input class="input" id="eExample" value="${esc(w.example)}" autocapitalize="off"></div>
       <div class="field"><label for="eNote">문법 메모</label><input class="input" id="eNote" value="${esc(w.note || '')}" autocapitalize="off" placeholder="성, 동사 짝, 불규칙 변화 등"></div>
       <div class="field"><label for="eDeck">단어장</label><select class="select" id="eDeck">${db.decks.map(d => `<option value="${d.id}" ${d.id === w.deckId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
-      <div id="eStarBox">${starBar(w, 'edit-star')}</div>
       <label class="check"><input type="checkbox" id="eUnknown" ${w.unknown ? 'checked' : ''}> 모르는 단어로 표시</label>
       <p class="muted" style="font-size:13px">오늘의 복습: ${['f', 'r'].map(d => `${d === 'f' ? '단어→뜻' : '뜻→단어'} ${SRS_STATE[(cardState(cardId(w.id, d)) || {}).state || 'new']}`).join(' · ')}<br>자유 연습: 맞힘 <span class="num">${w.correct}</span> · 틀림 <span class="num">${w.wrong}</span></p>
       <div class="row split" id="editActions">
@@ -2052,7 +2045,7 @@ function examInfo(now = Date.now()){
   if (days < 0) return null;
   // dd: 달력 기준 남은 날 (화면 표시·총정리용, 그룹의 D-day와 같음)
   const dd = Math.round((new Date(y, m - 1, d).getTime() - startOfToday()) / DAY);
-  return { g, days, dd, examAt, capAt: SRS.addDays(examAt, -1) };
+  return { g, days, dd, examAt };
 }
 // 범위 안 단어들의 카드 목록 (설정한 방향만)
 function scopeCards(words){
@@ -2077,7 +2070,7 @@ function groupExam(g, now){
   const [y, m, d] = g.examDate.split('-').map(Number);
   const examAt = new Date(y, m - 1, d, SRS.CFG.dayStartHour).getTime();
   const days = Math.round((examAt - SRS.dayStart(now)) / SRS.DAY);
-  return days >= 1 ? { days, examAt, capAt: SRS.addDays(examAt, -1) } : null;
+  return days >= 1 ? { days, examAt } : null;
 }
 // 단어장 id → 한도 주인 ('g:그룹id' | 'd:단어장id')
 function ownerOfDeck(now){
@@ -2119,7 +2112,7 @@ function newBudget(now){
       const g = groupById(o.slice(2)), ex = g && groupExam(g, now);
       if (ex) {
         const plan = Math.ceil((ow.left + ow.today) / Math.max(1, ex.days - 2));
-        ow.exam = { days: ex.days, plan, capAt: ex.capAt };
+        ow.exam = { days: ex.days, plan };
         ow.limit = Math.max(plan, hasLimit(g.newPerDay) ? g.newPerDay : 0);
       } else ow.limit = g && hasLimit(g.newPerDay) ? g.newPerDay : db.settings.newPerDay;
     } else {
@@ -2130,13 +2123,19 @@ function newBudget(now){
   });
   return { ownerOf, owners, budget };
 }
-// 이 카드의 시험 상한: 그 단어의 한도 주인이 시험 대비 중인 그룹이면 시험 전날
-function srsOptsFor(cid, now = Date.now()){
-  const w = wordById(wid(cid)); if (!w) return {};
-  const o = ownerOfDeck(now)[w.deckId];
-  if (!o || !o.startsWith('g:')) return {};
-  const g = groupById(o.slice(2)), ex = g && groupExam(g, now);
-  return ex && ex.days >= 2 ? { capAt: ex.capAt } : {};
+// 시험 대비 중인 그룹에 든 단어장의 점검 계획. 결과: 카드 id → 계획(없으면 undefined)
+function examPlans(now = Date.now()){
+  const owner = ownerOfDeck(now), byGroup = {}, byDeck = {}, dirs = activeDirs().length;
+  const count = {};
+  db.words.forEach(w => { const o = owner[w.deckId]; if (o) count[o] = (count[o] || 0) + dirs; });
+  Object.entries(owner).forEach(([d, o]) => {
+    if (!o.startsWith('g:')) return;
+    if (!(o in byGroup)) { const g = groupById(o.slice(2)), ex = g && groupExam(g, now); byGroup[o] = ex ? SRS.examPlan(ex.examAt, count[o] || 0) : null; }
+    if (byGroup[o]) byDeck[d] = byGroup[o];
+  });
+  if (!Object.keys(byDeck).length) return () => undefined;
+  const wordDeck = new Map(db.words.map(w => [w.id, w.deckId]));
+  return cid => byDeck[wordDeck.get(wid(cid))];
 }
 // '새 카드 더 보기': 누른 순간부터 그만큼 더 나옴 (오늘만, 설정값은 그대로). 남은 장수를 돌려줌
 function extraNewLeft(now){
@@ -2162,8 +2161,9 @@ function srsWake(q, now){
   }, Math.min(Math.max(q.nextAt - now, 0) + 800, 3600000));
 }
 function srsQueue(now = Date.now()){
-  const items = scopeCards(currentWords()), ex = examInfo(now), nb = newBudget(now);
+  const items = scopeCards(currentWords()), ex = examInfo(now), nb = newBudget(now), planOf = examPlans(now);
   items.forEach(it => {
+    if (it.card) { const due = SRS.examDue(it.card, it.id, planOf(it.id)); if (due !== it.card.due) it.card = Object.assign({}, it.card, { due }); }
     it.owner = nb.ownerOf(wid(it.id));
     const ow = nb.owners[it.owner];
     if (ow && ow.exam && ow.exam.days <= 2) it.sameDay = true;   // 시험 막바지: 뜻→단어 카드도 같은 날 바로
@@ -2184,8 +2184,8 @@ const SRS_STATE = { new: '새 단어', learning: '학습 중', relearning: '다�
 function examLine(q){
   const ex = q.exam; if (!ex) return '';
   const dd = ex.dd <= 0 ? 'D-day' : `D-${ex.dd}`;
-  const plan = ex.dd >= 2 ? '새 단어는 시험 이틀 전까지 나눠 보고, 모든 단어가 시험 전날까지 다시 나와요'
-    : ex.dd === 1 ? '내일이 시험이에요. 오늘 복습을 마치고 총정리로 한 번 훑어보세요' : '오늘이 시험이에요. 총정리로 마지막 확인을 해 보세요';
+  const plan = ex.dd >= 2 ? '새 단어는 시험 이틀 전까지 나눠 보고, 시험 전 며칠 동안 모든 단어를 나눠서 한 번씩 더 봐요'
+    : ex.dd === 1 ? '내일이 시험이에요. 오늘은 자주 잊은 단어 위주로 나와요. 마치고 총정리로 한 번 훑어보세요' : '오늘이 시험이에요. 총정리로 마지막 확인을 해 보세요';
   return `<div class="examline"><b>${esc(ex.g.name)} <span class="num">${dd}</span></b><span>${plan}</span></div>
     ${ex.dd <= 1 ? `<button class="btn wide" data-action="exam-final">시험 전 총정리 (전체 <span class="num">${currentWords().length}</span>개)</button>` : ''}`;
 }
@@ -2198,7 +2198,8 @@ function reviewCard(){
   if (!srsLeft(q) && !q.ahead.length) {
     const t0 = SRS.addDays(SRS.dayStart(now), 1), t1 = SRS.addDays(t0, 1);
     const ids = new Set(words.map(w => w.id));
-    const tomorrow = db.cardStates.filter(c => ids.has(wid(c.id)) && c.state === 'review' && c.due >= t0 && c.due < t1).length;
+    const planOf = examPlans(now);
+    const tomorrow = db.cardStates.filter(c => { if (!ids.has(wid(c.id)) || c.state !== 'review') return false; const due = SRS.examDue(c, c.id, planOf(c.id)); return due >= t0 && due < t1; }).length;
     // 내일 나올 새 카드: 이 범위에 있는 주인마다 내일 몫(시험이면 남은 카드를 남은 날로 나눈 몫)을 더함
     const leftBy = {};
     q.items.forEach(it => { if (!it.card || it.card.state === 'new') leftBy[it.owner] = (leftBy[it.owner] || 0) + 1; });
@@ -2261,10 +2262,14 @@ function viewReview(){
   const termFace = `<div class="big">${esc(w.term)}</div>`, meaningFace = `<div class="mid">${esc(w.meaning)}</div>`;
   const ex = (w.example ? `<div class="ex">${esc(w.example)}</div>` : '') + noteHtml(w);
   const label = SRS_STATE[st ? st.state : 'new'];
-  const pv = SRS.previewIntervals(st || null, now, srsOptsFor(s.cur, now));
+  // 버튼에 보여 줄 시간: 시험에 맞춰 당겨지는 카드는 실제로 다시 나올 날로
+  const plan = examPlans(now)(s.cur), cardNow = SRS.early(st || null, now), pv = {};
+  SRS.RATINGS.forEach(k => {
+    const n = SRS.schedule(cardNow, k, now), due = SRS.examDue(n, s.cur, plan);
+    pv[k] = n.state !== 'review' ? n.due - now : due === n.due ? n.interval * SRS.DAY : Math.max(SRS.DAY, due - SRS.dayStart(now));
+  });
   return `
   <div class="progress"><span class="num">${s.done} / ${total}</span><div class="bar"><i style="width:${total ? s.done / total * 100 : 0}%"></i></div>${undoBtn}</div>
-  ${starBar(w, 'srs-star')}
   <div class="cardwrap" id="srsWrap" ${s.flipped ? '' : 'data-action="srs-show" role="button" tabindex="0" aria-label="정답 보기"'}>
     <div class="card ${s.flipped ? 'flipped' : ''}">
       <div class="face front"><div class="head"><span>${termFirst ? '단어 → 뜻' : '뜻 → 단어'}</span><span>${label}</span></div><div class="content">${termFirst ? termFace : meaningFace}</div></div>
@@ -2274,12 +2279,12 @@ function viewReview(){
   ${s.flipped ? `<div class="srsbtns">${SRS.RATINGS.map((r, i) => `<button class="btn r-${r}" data-action="srs-grade" data-r="${r}"><small class="num">${SRS.formatInterval(pv[r])}</small>${SRS_NAMES[r]}</button>`).join('')}</div>
     <div class="row center"><button class="btn ghost" data-action="srs-speak" aria-label="발음 듣기">${ICON.speaker} 발음</button></div>`
   : `<div class="row"><button class="btn" data-action="srs-speak" aria-label="발음 듣기">${ICON.speaker}</button><button class="btn primary wide" data-action="srs-show">정답 보기</button></div>`}
-  <p class="hint keyhint"><kbd>Space</kbd> 정답 보기 · <kbd>1</kbd>~<kbd>4</kbd> 채점 · <kbd>S</kbd> 중요도</p>`;
+  <p class="hint keyhint"><kbd>Space</kbd> 정답 보기 · <kbd>1</kbd>~<kbd>4</kbd> 채점</p>`;
 }
 
 /* ---------- 채점 기록 (reviewLogs) ----------
    복습 화면에서 채점할 때마다 한 줄씩 users/{uid}/reviewLogs/{단어id_시각}에 쌓음.
-   나중에 FSRS로 바꿀 때 쓰려는 기록이라 앱은 이 목록을 읽지 않음(리스너 없음, 읽기 용량 안 씀).
+   달력 탭의 '기억 유지율'에 쓰고, 나중에 FSRS로 바꿀 때도 쓸 수 있음. 계속 듣지 않고 필요할 때만 읽음(아래 Stats).
    보낼 기록은 먼저 이 기기에 모아 두고(오프라인·로그인 전 대비), 연결되면 올린 뒤 지움.
    문서 id가 정해져 있어 같은 기록을 두 번 보내도 한 줄로 남음. 되돌리기 한 채점은 기록에서도 지움. */
 const ReviewLog = {
@@ -2312,27 +2317,109 @@ const ReviewLog = {
       .catch(err => { this.busy = false; console.warn('review log upload failed (will retry later)', err); });
   },
 };
+/* ---------- 학습 통계 ----------
+   지난 30일의 채점 기록을 달력 탭을 열 때 받아 옴. 받은 것은 이 기기에 줄여서 보관하고,
+   다음부터는 그 뒤에 새로 쌓인 것만 받아서 읽기 용량을 아낌 (10분에 한 번까지) */
+const Stats = {
+  KEY: 'vocab-stats-v1', KEEP: 30 * 86400000, MAX: 5000, EVERY: 600000,
+  data: null, busy: false, tried: 0, error: false,
+  load(){
+    const u = Sync.user && Sync.user.uid; if (!u) return null;
+    if (!this.data || this.data.uid !== u) {
+      let d = null; try { d = JSON.parse(lsGet(this.KEY) || 'null'); } catch (e) {}
+      this.data = d && d.uid === u && Array.isArray(d.rows) ? d : { uid: u, last: 0, rows: [] };
+      this.tried = 0; this.error = false;
+    }
+    return this.data;
+  },
+  refresh(){
+    const d = this.load(), now = Date.now();
+    if (!d || this.busy || Sync.phase !== 'live' || !Sync.adapter.readLogs || now - this.tried < this.EVERY) return;
+    this.busy = true; this.tried = now;
+    Sync.adapter.readLogs(d.uid, Math.max(d.last, now - this.KEEP), this.MAX).then(logs => {
+      // 한 줄: [단어 id, 방향, 기억했는지, 외운 카드였는지, 시각]
+      logs.forEach(x => {
+        if (!x || !x.wordId || !x.reviewedAt) return;
+        d.rows.push([x.wordId, x.dir === 'r' ? 1 : 0, x.rating === 'again' ? 0 : 1, x.prevState === 'review' ? 1 : 0, x.reviewedAt]);
+        d.last = Math.max(d.last, x.reviewedAt);
+      });
+      d.rows = d.rows.filter(x => x[4] >= now - this.KEEP).sort((a, b) => a[4] - b[4]).slice(-this.MAX);
+      lsSet(this.KEY, JSON.stringify(d)); this.error = false;
+    }).catch(err => { this.error = true; console.warn('review log read failed', err); })
+      .finally(() => { this.busy = false; if (view === 'cal') safeRender(); });
+  },
+  // 되돌린 채점은 받아 둔 기록에서도 뺌
+  drop(logId){
+    const d = this.load(); if (!d) return;
+    const i = logId.lastIndexOf('_'), id = wid(logId.slice(0, i)), at = Number(logId.slice(i + 1));
+    const n = d.rows.length; d.rows = d.rows.filter(x => !(x[0] === id && x[4] === at));
+    if (d.rows.length !== n) lsSet(this.KEY, JSON.stringify(d));
+  },
+  // 하루 이상 지나 다시 본 카드 중 기억해 낸 비율. 전체·방향별·단어장별
+  summary(){
+    const d = this.load(); if (!d) return null;
+    const deckOf = new Map(db.words.map(w => [w.id, w.deckId]));
+    const t = () => ({ n: 0, ok: 0 }), all = t(), dir = [t(), t()], deck = {};
+    const add = (o, ok) => { o.n++; o.ok += ok; };
+    d.rows.forEach(([id, r, ok, rev, at]) => {
+      if (!rev || at < Date.now() - this.KEEP) return;
+      add(all, ok); add(dir[r], ok);
+      const k = deckOf.get(id); if (k) add(deck[k] || (deck[k] = t()), ok);
+    });
+    return { all, dir, deck };
+  },
+};
+const okPct = o => o.n ? Math.round(o.ok / o.n * 100) : 0;
+const STAT_MIN = 20;   // 이보다 적으면 비율이 크게 흔들려서 평가하지 않음
+function statsPanel(){
+  Stats.refresh();
+  const wait = Stats.busy ? '채점 기록을 불러오는 중…' : '';
+  const s = Stats.summary();
+  let body;
+  if (!s) body = Sync.configured ? `<p class="hintline">로그인하면 지난 30일의 기억 유지율이 나와요.</p>` : '';
+  else if (!s.all.n) body = `<p class="hintline">${wait || (Stats.error ? '기록을 불러오지 못했어요. 인터넷 연결을 확인하고 잠시 뒤에 다시 열어 주세요.' : '아직 기록이 없어요. 한 번 외운 카드를 다음 날부터 복습하면 여기에 쌓여요.')}</p>`;
+  else {
+    const p = okPct(s.all);
+    const note = s.all.n < STAT_MIN ? '기록이 더 쌓이면 정확해져요.'
+      : p >= 95 ? '아주 잘 기억하고 있어요. 새 카드를 조금 늘려도 괜찮아요.'
+      : p >= 80 ? '알맞은 수준이에요. 지금 속도로 계속하세요.'
+      : '자주 잊는 편이에요. 하루 새 카드를 줄이면 도움이 돼요.';
+    const decks = Object.entries(s.deck).map(([id, o]) => [deckById(id), o]).filter(([d]) => d).sort((a, b) => okPct(a[1]) - okPct(b[1]));
+    const row = (name, o) => `<li><span class="nm">${esc(name)}</span><i class="bar"><u style="width:${okPct(o)}%"></u></i><b class="num">${okPct(o)}%</b><small class="num">${o.n}장</small></li>`;
+    body = `<div class="keep"><b class="num">${p}<small>%</small></b><p>하루 이상 지나 다시 본 카드 <span class="num">${s.all.n}</span>장 중 <span class="num">${s.all.ok}</span>장을 기억했어요.<br>${note}</p></div>
+      <ul class="statrows">${s.dir[0].n && s.dir[1].n ? row('단어 → 뜻', s.dir[0]) + row('뜻 → 단어', s.dir[1]) : ''}</ul>
+      ${decks.length > 1 ? `<div class="rowlabel">단어장별</div><ul class="statrows">${decks.map(([d, o]) => row(d.name, o)).join('')}</ul>` : ''}`;
+  }
+  const cs = cardsByWord();
+  const hard = db.words.map(w => [w, lapseSum(cs(w))]).filter(([, n]) => n).sort((a, b) => b[1] - a[1] || b[0].createdAt - a[0].createdAt);
+  return `${body ? `<section class="panel"><h3>기억 유지율 <small class="muted">지난 30일</small></h3>${body}</section>` : ''}
+  ${hard.length ? `<section class="panel"><h3>자주 잊은 단어</h3>
+    <ul class="misslist tap">${hard.slice(0, 10).map(([w, n]) => `<li><button data-action="edit-word" data-id="${w.id}"><b>${esc(w.term)}</b><span>${esc(w.meaning)}</span><em class="num">${n}번</em></button></li>`).join('')}</ul>
+    <button class="btn wide" data-action="study-hard">자주 잊은 단어 <span class="num">${Math.min(HARD_MAX, hard.length)}</span>개 플래시카드로 보기</button></section>` : ''}`;
+}
+const HARD_MAX = 30;
 function srsGrade(rating){
   const s = sessions.review; if (!s || !s.cur || !s.flipped) return;
   const id = s.cur, now = Date.now();
   const prev = cardState(id), before = prev ? Object.assign({}, prev) : null;
-  const next = Object.assign(SRS.schedule(prev ? pickDoc('cardStates', prev) : null, rating, now, srsOptsFor(id, now)), { id, firstAt: prev ? (prev.firstAt || now) : now, updatedAt: now });
+  const next = Object.assign(SRS.schedule(prev ? SRS.early(pickDoc('cardStates', prev), now) : null, rating, now), { id, firstAt: prev ? (prev.firstAt || now) : now, updatedAt: now });
   if (prev) Object.assign(prev, next); else db.cardStates.push(next);
   // 학습 기록(달력): 본 카드 수, 처음 본 단어 수, 맞힌 수
   const dk = dayKey(); let d = dayById(dk); if (!d) { d = { id: dk }; db.days.push(d); }
   const inc = (k, n) => { d[k] = (d[k] || 0) + n; };
   inc('srs', 1); if (!prev) inc('srsNew', 1); if (rating !== 'again') inc('srsOk', 1); d.updatedAt = now;
-  const was = before || SRS.newCard();
+  const was = before || SRS.newCard(), wd = wordById(wid(id)), unk = !!(wd && wd.unknown);
+  markFromReview(id, was, rating, now);
   const logId = id + '_' + now;
   ReviewLog.add(logId, {
-    wordId: wid(id), dir: dirOf(id), rating, reviewedAt: now, exam: !!srsOptsFor(id, now).capAt,
+    wordId: wid(id), dir: dirOf(id), rating, reviewedAt: now, exam: !!examPlans(now)(id),
     prevState: was.state, state: next.state,
     prevInterval: was.interval || 0, interval: next.interval,
     prevEase: was.ease, ease: next.ease,
     prevDue: was.due || 0, due: next.due,
     lastReviewedAt: was.lastReviewedAt || 0,
   });
-  s.undo = { id, before, dk, isNew: !prev, ok: rating !== 'again', logId };
+  s.undo = { id, before, dk, isNew: !prev, ok: rating !== 'again', logId, unk };
   s.done++; s.cur = null; s.flipped = false;
   save(); render();
 }
@@ -2344,7 +2431,8 @@ function srsUndo(){
   if (u.before && !cardState(u.id)) db.cardStates.push(Object.assign({}, u.before, { updatedAt: now }));
   const d = dayById(u.dk);
   if (d) { const dec = k => { if (d[k]) d[k]--; if (!d[k]) delete d[k]; }; dec('srs'); if (u.isNew) dec('srsNew'); if (u.ok) dec('srsOk'); d.updatedAt = now; }
-  if (u.logId) ReviewLog.remove(u.logId);
+  setUnknown(wordById(wid(u.id)), u.unk);
+  if (u.logId) { ReviewLog.remove(u.logId); Stats.drop(u.logId); }
   s.done = Math.max(0, s.done - 1); s.undo = null;
   s.cur = u.id; s.flipped = true;
   const st = cardState(u.id); s.stamp = st ? st.updatedAt : 0;
@@ -2354,11 +2442,12 @@ function srsUndo(){
 function upcoming(){
   const now = Date.now(), ds = SRS.dayStart(now), out = [];
   const starts = Array.from({ length: 8 }, (_, i) => SRS.addDays(ds, i));
-  const live = new Set(db.words.map(w => w.id)), dirs = activeDirs();
+  const live = new Set(db.words.map(w => w.id)), dirs = activeDirs(), planOf = examPlans(now);
   for (let i = 0; i < 7; i++) out.push({ t: starts[i], n: 0 });
   db.cardStates.forEach(c => {
     if (!live.has(wid(c.id)) || !dirs.includes(dirOf(c.id)) || c.state === 'new') return;
-    const i = c.due < starts[1] ? 0 : starts.findIndex((t, j) => j < 7 && c.due >= t && c.due < starts[j + 1]);
+    const due = SRS.examDue(c, c.id, planOf(c.id));
+    const i = due < starts[1] ? 0 : starts.findIndex((t, j) => j < 7 && due >= t && due < starts[j + 1]);
     if (i >= 0) out[i].n++;
   });
   return out;
@@ -2376,7 +2465,6 @@ function sessionLive(m){
   const q = s.queue || s.qs; return !!q && s.i < q.length;
 }
 function scopeBar(words){
-  const due = words.filter(isDue).length, unk = words.filter(w => w.unknown).length;
   return `<button class="scopebar" data-action="scope-open" aria-label="학습 범위 바꾸기">
     <span class="rowmain"><span class="lbl">학습 범위</span><span class="rowname">${esc(scopeName(db.settings.currentDeck))}</span>
       <span class="rowmeta"><span class="num">단어 ${words.length}</span></span></span>
@@ -2434,7 +2522,7 @@ function calendar(){
 }
 // 하루 푼 문제 수 → 진하기 1~3
 const heat = n => n >= 30 ? 3 : n >= 10 ? 2 : 1;
-function viewCal(){ return `<div class="deckhead"><h2>학습 달력</h2></div>` + calendar() + upcomingPanel(); }
+function viewCal(){ return `<div class="deckhead"><h2>학습 달력</h2></div>` + calendar() + upcomingPanel() + statsPanel(); }
 function upcomingPanel(){
   const days = upcoming(), max = Math.max(1, ...days.map(d => d.n));
   if (!days.some(d => d.n) && !db.cardStates.length) return '';
@@ -2446,7 +2534,6 @@ function upcomingPanel(){
 function viewStudy(){
   const words = currentWords();
   if (!words.length) return scopeBar(words) + emptyState('이 범위에는 아직 단어가 없어요.');
-  const due = words.filter(isDue).length, unk = words.filter(w => w.unknown).length;
   return `${scopeBar(words)}
   ${reviewCard()}
   <ul class="rows">${Object.entries(MODES).map(([k, m]) => `<li><button class="rowbtn" data-action="tab" data-view="${k}">
@@ -2488,7 +2575,6 @@ function viewCards(){
   const frontIsTerm = opts.fcFront === 'term';
   return `
   <div class="progress"><span class="num">${s.i + 1} / ${s.queue.length}</span><div class="bar"><i style="width:${s.i / s.queue.length * 100}%"></i></div><span class="num">알았어요 ${s.known}</span>${s.queue.length > 10 ? `<button class="linkbtn" data-action="end-early" data-mode="cards">그만하기</button>` : ''}</div>
-  ${starBar(w, 'fc-star')}
   <div class="cardwrap" id="cardWrap" tabindex="0" role="button" aria-label="카드 뒤집기">
     <div class="card ${s.flipped ? 'flipped' : ''}" id="card">
       <div class="face front"><div class="head"><span>${frontIsTerm ? '단어' : '뜻'}</span><span></span></div><div class="content">${frontIsTerm ? termFace : meaningFace}</div></div>
@@ -2501,7 +2587,7 @@ function viewCards(){
     <button class="btn good wide" data-action="fc-yes">알아요</button>
   </div>
   <p class="hint touchhint">카드를 탭하면 뒤집혀요 · 오른쪽으로 밀면 알아요, 왼쪽은 몰라요</p>
-  <p class="hint keyhint"><kbd>←</kbd> 몰라요 · <kbd>Space</kbd> 뒤집기 · <kbd>→</kbd> 알아요 · <kbd>S</kbd> 중요도</p>`;
+  <p class="hint keyhint"><kbd>←</kbd> 몰라요 · <kbd>Space</kbd> 뒤집기 · <kbd>→</kbd> 알아요</p>`;
 }
 function flipCard(){
   const s = sessions.cards; if (!s) return;
@@ -2653,17 +2739,35 @@ function quizPool(words, dir){
   const uniq = arr => new Set(arr.map(w => norm(w[key]))).size;
   return uniq(words) >= 4 ? words : db.words;
 }
+// 뜻이 겹치는지 볼 때 쓰는 열쇠: 뜻을 하나씩 나누고 어미 차이(빠르다/빠른, 이해/이해하다)를 없앰
+// 보기에서 뺄 단어를 찾는 데만 써서, 조금 넓게 잡혀도 괜찮음
+const meaningRoots = m => meaningParts(String(m).replace(/\([^)]*\)/g, '')).map(p => {
+  const t = meaningStem(p) || p;
+  return (t.length > 1 ? t.replace(/[은는]$/, '') : t).normalize('NFD').replace(/\u11AB$/, '');
+});
+// 뜻이 하나라도 겹치거나 표기가 같은 단어는 '틀린 보기'가 될 수 없음
+function sameAnswer(a, b){
+  if (termKeys(a.term).some(k => termKeys(b.term).includes(k))) return true;
+  const ra = meaningRoots(a.meaning), rb = meaningRoots(b.meaning);
+  return norm(a.meaning) === norm(b.meaning) || ra.some(x => rb.includes(x));
+}
 function buildQuestion(w, dir, pool){
   const key = dir === 't2m' ? 'meaning' : 'term';
-  const answer = w[key];
+  const answer = w[key], lang = deckLang(w.deckId);
   const seen = new Set([norm(answer)]);
   const distractors = [];
-  for (const o of shuffle(pool)) {
-    if (o.id === w.id) continue;
-    const k = norm(o[key]);
-    if (seen.has(k)) continue;
-    seen.add(k); distractors.push(o[key]);
+  const same = o => deckLang(o.deckId) === lang;
+  // 보기는 같은 언어에서 먼저: 이 범위 → 전체 단어 → 그래도 모자라면 다른 언어
+  const rest = pool === db.words ? [] : db.words;
+  for (const list of [() => pool.filter(same), () => rest.filter(same), () => pool, () => rest]) {
     if (distractors.length === 3) break;
+    for (const o of shuffle(list())) {
+      if (o.id === w.id) continue;
+      const k = norm(o[key]);
+      if (seen.has(k) || sameAnswer(w, o)) continue;
+      seen.add(k); distractors.push(o[key]);
+      if (distractors.length === 3) break;
+    }
   }
   return { id: w.id, prompt: dir === 't2m' ? w.term : w.meaning, answer, choices: shuffle([answer, ...distractors]) };
 }
@@ -2959,14 +3063,14 @@ function syncSection(){
   if (!Sync.adapter) return `<section class="panel"><h3>모든 기기 동기화</h3>${line}</section>`;
   if (!Sync.user) return `<section class="panel">
     <h3>모든 기기 동기화</h3>
-    <p class="muted" style="font-size:13px">모든 기기에서 같은 이메일로 로그인하면 단어장과 학습 기록이 자동으로 맞춰져요. 처음이면 계정 만들기를 눌러 주세요.</p>
+    <p class="muted" style="font-size:13px">모든 기기에서 같은 이메일로 로그인하면 단어장과 학습 기록이 자동으로 맞춰져요.</p>
     <form id="authForm" class="addpane" autocomplete="on">
       <div class="field"><label for="authEmail">이메일</label><input class="input" id="authEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
       <div class="field"><label for="authPw">비밀번호 (6자 이상)</label><input class="input" id="authPw" type="password" autocomplete="current-password" minlength="6" required></div>
       <p id="authMsg" class="muted" style="font-size:13px" role="status"></p>
       <div class="row split">
         <button type="button" class="linkbtn" data-action="auth-reset">비밀번호를 잊었어요</button>
-        <div class="row"><button type="button" class="btn" data-action="auth-signup">계정 만들기</button><button class="btn primary" type="submit">로그인</button></div>
+        <button class="btn primary" type="submit">로그인</button>
       </div>
     </form>
   </section>`;
@@ -3046,13 +3150,10 @@ const AUTH_ERR = {
   'auth/missing-email': '이메일을 입력해 주세요.',
   'auth/invalid-credential': '이메일이나 비밀번호가 맞지 않아요.',
   'auth/wrong-password': '이메일이나 비밀번호가 맞지 않아요.',
-  'auth/user-not-found': '이 이메일로 만든 계정이 없어요. 계정 만들기를 눌러 주세요.',
-  'auth/email-already-in-use': '이미 계정이 있는 이메일이에요. 로그인을 눌러 주세요.',
-  'auth/weak-password': '비밀번호를 6자 이상으로 정해 주세요.',
+  'auth/user-not-found': '이메일이나 비밀번호가 맞지 않아요.',
   'auth/too-many-requests': '시도가 너무 많았어요. 잠시 후 다시 해 주세요.',
   'auth/network-request-failed': '인터넷에 연결되지 않았어요.',
-  'auth/operation-not-allowed': 'Firebase에서 이메일/비밀번호 로그인이 꺼져 있거나 새 계정 만들기를 막아 두었어요.',
-  'auth/admin-restricted-operation': 'Firebase에서 새 계정 만들기를 막아 두었어요.'
+  'auth/operation-not-allowed': 'Firebase에서 이메일/비밀번호 로그인이 꺼져 있어요.'
 };
 async function authRun(kind){
   const email = $('authEmail')?.value.trim() || '', pw = $('authPw')?.value || '';
@@ -3061,10 +3162,9 @@ async function authRun(kind){
   if (!email) { say('이메일을 입력해 주세요.', true); $('authEmail')?.focus(); return; }
   if (kind !== 'reset' && pw.length < 6) { say('비밀번호를 6자 이상 입력해 주세요.', true); $('authPw')?.focus(); return; }
   const btns = document.querySelectorAll('#authForm button'); btns.forEach(b => b.disabled = true);
-  say(kind === 'reset' ? '메일을 보내는 중…' : kind === 'signup' ? '계정을 만드는 중…' : '로그인하는 중…');
+  say(kind === 'reset' ? '메일을 보내는 중…' : '로그인하는 중…');
   try {
     if (kind === 'reset') { await Sync.adapter.resetPassword(email); say(`${email}로 비밀번호 재설정 메일을 보냈어요.`); }
-    else if (kind === 'signup') { await Sync.adapter.signUp(email, pw); toast('계정을 만들고 로그인했어요'); }
     else { await Sync.adapter.signIn(email, pw); toast('로그인했어요'); }
   } catch (err) {
     say(AUTH_ERR[err && err.code] || '처리하지 못했어요. 잠시 후 다시 해 주세요.', true);
@@ -3196,7 +3296,6 @@ const actions = {
   'csv-cancel': () => { csvState = null; delete $('sheet').dataset.lock; closeSheet(); },
   'csv-import': () => runCsvImport(),
   'sync-choose': a => Sync.choose(a.dataset.how),
-  'auth-signup': () => authRun('signup'),
   'auth-reset': () => authRun('reset'),
   'auth-signout': async () => {
     flushSave();
@@ -3235,11 +3334,11 @@ const actions = {
   'reset-word': () => {
     const w = wordById($('editForm').dataset.id); if (!w) return;
     // 자유 연습 기록과 오늘의 복습 일정(두 방향)을 모두 처음으로. 알림에서 되돌릴 수 있음
-    const old = { box: w.box, correct: w.correct, wrong: w.wrong, nextReview: w.nextReview, unknown: w.unknown };
+    const old = { correct: w.correct, wrong: w.wrong, unknown: w.unknown };
     const ids = [cardId(w.id, 'f'), cardId(w.id, 'r')];
     const states = db.cardStates.filter(c => ids.includes(c.id));
     db.cardStates = db.cardStates.filter(c => !ids.includes(c.id));
-    w.box = 0; w.correct = 0; w.wrong = 0; w.nextReview = Date.now(); delete w.unknown; w.updatedAt = Date.now();
+    w.correct = 0; w.wrong = 0; delete w.unknown; w.updatedAt = Date.now();
     save(); closeSheet(); resetSessions(); render();
     toast('학습 기록을 초기화했어요', 6000, () => {
       if (!wordById(w.id)) return;
@@ -3348,6 +3447,14 @@ const actions = {
   'mn-retry': () => startMean(shuffle(sessions.mean.missed)),
   'mn-new': () => { sessions.mean = null; render(); },
   // 플래시카드
+  'study-hard': () => {
+    const cs = cardsByWord();
+    const ids = db.words.map(w => [w.id, lapseSum(cs(w))]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, HARD_MAX).map(([id]) => id);
+    if (!ids.length) return;
+    if (!currentWords().length) db.settings.currentDeck = 'all';
+    sessions.cards = { queue: shuffle(ids), i: 0, known: 0, missed: [], flipped: false };
+    view = 'cards'; lastMode = 'cards'; window.scrollTo(0, 0); render();
+  },
   'fc-start': () => {
     const words = currentWords();
     const ids = pickFor('cards', srcPool(words));
@@ -3356,13 +3463,6 @@ const actions = {
   },
   'fc-yes': () => answerCard(true),
   'fc-no': () => answerCard(false),
-  'fc-star': a => { setStar(wordById(a.dataset.id), starClick(a)); render(); },
-  'srs-star': a => { setStar(wordById(a.dataset.id), starClick(a)); render(); },
-  'edit-star': a => {
-    const w = wordById(a.dataset.id); setStar(w, starClick(a));
-    $('eStarBox').innerHTML = starBar(w, 'edit-star');
-    const li = $('wordList'); if (li) li.innerHTML = wordItems(currentWords());
-  },
   'fc-speak': () => { const s = sessions.cards; const w = s && wordById(s.queue[s.i]); if (w) speakWord(w); },
   'fc-retry': () => { const ids = shuffle(sessions.cards.missed); sessions.cards = { queue: ids, i: 0, known: 0, missed: [], flipped: false }; render(); },
   'fc-new': () => { sessions.cards = null; render(); },
@@ -3509,7 +3609,7 @@ document.addEventListener('submit', e => {
     s.input = $('meanInput').value;
     if (!s.input.trim()) { toast('뜻을 입력해 주세요'); return; }
     s.ok = isMeaningMatch(s.input, w.meaning);
-    s.snap = { box: w.box, nextReview: w.nextReview, correct: w.correct, wrong: w.wrong };
+    s.snap = { correct: w.correct, wrong: w.wrong };
     s.answered = true;
     grade(w.id, s.ok);
     if (s.ok) s.score++; else s.missed.push(w.id);
@@ -3650,12 +3750,6 @@ document.addEventListener('keydown', e => {
     const go = $('view').querySelector('.btn.primary:not(:disabled)');
     if (go && !sessionLive(view)) { e.preventDefault(); go.click(); return; }
   }
-  if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const id = view === 'review' && sessions.review ? sessions.review.cur && wid(sessions.review.cur)
-      : view === 'cards' && sessions.cards && sessions.cards.i < sessions.cards.queue.length ? sessions.cards.queue[sessions.cards.i] : null;
-    const w = id && wordById(id);
-    if (w) { e.preventDefault(); setStar(w, (starOf(w) + 1) % 4); render(); toast(starOf(w) ? `중요도 ${'★'.repeat(starOf(w))}` : '중요도 표시를 지웠어요', 1200); return; }
-  }
   if (view === 'review' && sessions.review && sessions.review.cur) {
     const s = sessions.review;
     if ((e.key === ' ' || e.key === 'Enter') && !s.flipped) { e.preventDefault(); actions['srs-show'](); return; }
@@ -3677,7 +3771,7 @@ document.addEventListener('keydown', e => {
 render();
 Sync.changed();
 </script>
-<script type="module" src="firebase-sync.js?v=3"></script>
+<script type="module" src="firebase-sync.js?v=4"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
